@@ -1,3 +1,7 @@
+## Git workflow
+
+Never modify `main`. Every change, however small (code, docs, config), is made on its own branch created from an up-to-date `main` and merged through a pull request. Do not commit or push to `main` directly.
+
 ## Agent skills
 
 ### Issue tracker
