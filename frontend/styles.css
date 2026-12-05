@@ -14,13 +14,6 @@ header{
     height: 100px;
 }
 
-.weather{
-    width: 100%;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-}
-
 footer{
     display: flex;
     justify-content: center;
@@ -38,7 +31,7 @@ footer{
 
 
 
-.artists-short, .tracks-short, .artists-medium, .tracks-medium{
+.artists-short_term, .tracks-short_term, .artists-medium_term, .tracks-medium_term{
     margin-left: 10px;
     margin-right: 10px;
     display: column;

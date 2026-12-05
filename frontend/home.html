@@ -10,20 +10,15 @@
 
     <header>
         <h1>Welcome to your <span style="color: #1DB954;" >Spotify</span> Wrapped!</h1>
-        <div class="weather">
-            <img src="" alt="" class="weather-icon">
-            <h3 class = "weather-text">Weather: </h3>
-        </div>
-
     </header>
     <h3>Short Term</h3>
     <div class="content">
 
-        <div class="artists-short">
+        <div class="artists-short_term">
             <h3>Top artists</h3>
         </div>
 
-        <div class="tracks-short">
+        <div class="tracks-short_term">
             <h3>Top songs</h3>
         </div>
     </div>
@@ -31,11 +26,11 @@
     <h3>Medium Term</h3>
     <div class="content">
 
-        <div class="artists-medium">
+        <div class="artists-medium_term">
             <h3>Top artists</h3>
         </div>
 
-        <div class="tracks-medium">
+        <div class="tracks-medium_term">
             <h3>Top songs</h3>
         </div>
     </div>
@@ -47,105 +42,67 @@
     </footer>
 
     <script>
-        let latitude = 0;
-        let longitude = 0;
-        let city = '';
+        const API_URL = 'http://127.0.0.1:3000';
+        const LOGIN_PAGE = 'index.html';
+        const TIME_RANGES = ['short_term', 'medium_term'];
+        const TYPES = ['tracks', 'artists'];
 
-        const options = {
-            enableHighAccuracy: true,
-            timeout: 5000,
-            maximumAge: 0,
+        // The backend redirects here with the token in the URL fragment.
+        // Keep it in sessionStorage and strip it from the address bar.
+        function getAccessToken() {
+            const params = new URLSearchParams(window.location.hash.slice(1));
+            if (params.get('error')) return null;
+            const fromHash = params.get('access_token');
+            if (fromHash) {
+                sessionStorage.setItem('access_token', fromHash);
+                history.replaceState(null, '', window.location.pathname);
+                return fromHash;
+            }
+            return sessionStorage.getItem('access_token');
         }
 
-        const optionsAPI = [["tracks", "short"], ["tracks", "medium"], ["artists", "short"], ["artists", "medium"]]
-
-        // Obtener access_token de la URL
-        // Extraer token del query param (ejemplo en home.html)
-        function getAccessTokenFromUrl() {
-            const params = new URLSearchParams(window.location.search);
-            return params.get('access_token');
+        function goToLogin() {
+            sessionStorage.removeItem('access_token');
+            window.location.replace(LOGIN_PAGE);
         }
 
-        const token = getAccessTokenFromUrl();
-        // Luego haces la llamada al backend pasando ese token
-        async function getInformation(args) {
-            for(let i = 0; i < args.length; i++){
-                try {
-                    const [type, period] = args[i];
-                    const res = await fetch(`http://localhost:3000/${type}-${period}?access_token=${token}`);
-                    if (!res.ok) throw new Error('Error en la petición');
+        const token = getAccessToken();
+        if (!token) goToLogin();
 
-                    const data = await res.json();
-                    console.log(`Top ${type}:`, data);
+        async function fetchTop(type, timeRange) {
+            const res = await fetch(`${API_URL}/top/${type}?time_range=${timeRange}`, {
+                headers: { Authorization: `Bearer ${token}` },
+            });
+            if (res.status === 401) {
+                goToLogin();
+                throw new Error('Token expirado o inválido');
+            }
+            if (!res.ok) throw new Error(`Error en la petición (${res.status})`);
+            return res.json();
+        }
 
-                    const topDiv = document.querySelector(`.${type}-${period}`);
-
-                    //topSongsDiv.innerHTML = '<h3>Top Songs</h3>';
-                    data.items.forEach(item => {
-                        const element = document.createElement('p');
-                        if (type === 'artists'){
-                            element.textContent = `${item.name}`;
-                        } else if (type === 'tracks'){
-                            const artist = item.artists.map(artist => artist.name).join(', ');
-                            element.textContent = `${item.name} - ${artist}`;
-                        }
-                        topDiv.appendChild(element);
-                    });
-
-                    
-                    
-                } catch (err) {
-                    console.error(err);
-                }
+        async function render(type, timeRange) {
+            try {
+                const data = await fetchTop(type, timeRange);
+                const topDiv = document.querySelector(`.${type}-${timeRange}`);
+                data.items.forEach(item => {
+                    const element = document.createElement('p');
+                    if (type === 'artists') {
+                        element.textContent = item.name;
+                    } else {
+                        const artists = item.artists.map(artist => artist.name).join(', ');
+                        element.textContent = `${item.name} - ${artists}`;
+                    }
+                    topDiv.appendChild(element);
+                });
+            } catch (err) {
+                console.error(err);
             }
         }
 
-        getInformation(optionsAPI);
-
-        // Get recommendations based on weather 
-        function getCoordinates(pos) {
-            const crd = pos.coords;
-            latitude = crd.latitude;
-            longitude = crd.longitude;
-            getCityFromCoordinates(latitude, longitude).then(cityName => {
-                city = cityName;
-                // console.log("Ciudad:", city);
-                getWeatherData(city).then(weatherData => {
-                    console.log("Datos del clima:", weatherData);
-                    const weatherText = document.querySelector('.weather-text');
-                    const weatherIcon = document.querySelector('.weather-icon');
-                    weatherText.textContent = `Weather: ${weatherData.current.condition["text"]}`;
-                    weatherIcon.src = "https:" + weatherData.current.condition.icon;
-                    
-                });
-
-            });
+        if (token) {
+            TIME_RANGES.forEach(range => TYPES.forEach(type => render(type, range)));
         }
-
-        function error(err){
-            console.warn(`ERROR(${err.code}): ${err.message}`);
-        }
-
-        async function getCityFromCoordinates(lat, lon) {
-            const response = await fetch(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lon}&localityLanguage=en`);
-            const data = await response.json();
-            return data.city || data.locality || data.principalSubdivision || 'Unknown location';
-        }
-
-        // Function to fetch weather data based on city name
-        async function getWeatherData(city){
-            const response = await fetch(`http://localhost:3000/weather?city=${city}`);
-            const data = await response.json();
-            return data;
-        }
-
-        navigator.geolocation.getCurrentPosition(getCoordinates, error, options);
-
-
-
-
-        
-
     </script>
 </body>
 </html>
