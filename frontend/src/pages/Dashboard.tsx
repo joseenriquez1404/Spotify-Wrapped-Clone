@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import {
   UnauthorizedError,
@@ -10,12 +10,18 @@ import type { Artist, TimeRange, Track } from '@/api/types'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 
 const RANGES: { value: TimeRange; label: string }[] = [
-  { value: 'short_term', label: 'Últimas 4 semanas' },
-  { value: 'medium_term', label: 'Últimos 6 meses' },
-  { value: 'long_term', label: 'Todo el tiempo' },
+  { value: 'short_term', label: '4 semanas' },
+  { value: 'medium_term', label: '6 meses' },
+  { value: 'long_term', label: 'Siempre' },
 ]
+
+interface TopData {
+  artists: Artist[]
+  tracks: Track[]
+}
 
 // The backend redirects here with the token in the URL fragment.
 // Keep it in sessionStorage and strip it from the address bar.
@@ -87,43 +93,57 @@ function ListSkeleton() {
 export default function Dashboard() {
   const [token] = useState(readToken)
   const [range, setRange] = useState<TimeRange>('short_term')
-  const [artists, setArtists] = useState<Artist[] | null>(null)
-  const [tracks, setTracks] = useState<Track[] | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  // In-memory cache per time range: switching back to a loaded range is instant.
+  const [cache, setCache] = useState<Partial<Record<TimeRange, TopData>>>({})
+  const [errors, setErrors] = useState<Partial<Record<TimeRange, string>>>({})
   const [unauthorized, setUnauthorized] = useState(false)
+  const inFlight = useRef(new Set<TimeRange>())
 
+  const load = useCallback(
+    (r: TimeRange) => {
+      if (!token || inFlight.current.has(r)) return
+      inFlight.current.add(r)
+      setErrors((e) => ({ ...e, [r]: undefined }))
+      Promise.all([getTopArtists(token, r), getTopTracks(token, r)])
+        .then(([a, t]) => {
+          setCache((c) => ({ ...c, [r]: { artists: a.items, tracks: t.items } }))
+        })
+        .catch((err: unknown) => {
+          inFlight.current.delete(r)
+          if (err instanceof UnauthorizedError) {
+            tokenStore.clear()
+            setUnauthorized(true)
+          } else {
+            const msg = err instanceof Error ? err.message : 'Error desconocido'
+            setErrors((e) => ({ ...e, [r]: msg }))
+          }
+        })
+    },
+    [token],
+  )
+
+  // Prefetch every time range on mount (the active one goes first), so switching
+  // tabs never waits for the network.
   useEffect(() => {
-    if (!token) return
-    let cancelled = false
-    Promise.all([getTopArtists(token, range), getTopTracks(token, range)])
-      .then(([a, t]) => {
-        if (cancelled) return
-        setArtists(a.items)
-        setTracks(t.items)
-      })
-      .catch((err: unknown) => {
-        if (cancelled) return
-        if (err instanceof UnauthorizedError) {
-          tokenStore.clear()
-          setUnauthorized(true)
-        } else {
-          setError(err instanceof Error ? err.message : 'Error desconocido')
-        }
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [token, range])
+    RANGES.forEach((r) => load(r.value))
+  }, [load])
 
   if (!token || unauthorized) return <Navigate to="/" replace />
 
-  const loading = !artists && !tracks && !error
+  const data = cache[range]
+  const error = errors[range]
+  const loading = !data && !error
+  const artists = data?.artists
+  const tracks = data?.tracks
+
+  function logout() {
+    tokenStore.clear()
+    setUnauthorized(true)
+  }
 
   function changeRange(next: TimeRange) {
-    setArtists(null)
-    setTracks(null)
-    setError(null)
     setRange(next)
+    if (!(next in cache)) load(next) // retry if the earlier request failed
   }
 
   return (
@@ -132,18 +152,28 @@ export default function Dashboard() {
         <h1 className="text-2xl font-bold">
           Tu <span className="text-primary">Spotify</span> Wrapped
         </h1>
-        <nav className="flex flex-wrap gap-2">
-          {RANGES.map((r) => (
-            <Button
-              key={r.value}
-              size="sm"
-              variant={r.value === range ? 'default' : 'secondary'}
-              onClick={() => changeRange(r.value)}
-            >
-              {r.label}
-            </Button>
-          ))}
-        </nav>
+        <div className="flex flex-wrap items-center gap-3">
+          <Tabs value={range} onValueChange={(v) => changeRange(v as TimeRange)}>
+            <TabsList className="group-data-horizontal/tabs:h-12 gap-1 rounded-full bg-secondary p-1">
+              {RANGES.map((r) => (
+                <TabsTrigger
+                  key={r.value}
+                  value={r.value}
+                  className="rounded-full px-5 text-sm font-bold text-muted-foreground after:hidden data-active:bg-primary data-active:text-primary-foreground dark:data-active:bg-primary dark:data-active:text-primary-foreground"
+                >
+                  {r.label}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          </Tabs>
+          <Button
+            size="sm"
+            onClick={logout}
+            className="h-12 rounded-full px-6 text-sm normal-case tracking-normal bg-destructive text-black hover:bg-destructive/85"
+          >
+            Cerrar sesión
+          </Button>
+        </div>
       </header>
 
       {error && <p className="mb-4 text-destructive">{error}</p>}
