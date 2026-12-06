@@ -10,7 +10,7 @@ class Settings(BaseSettings):
     spotify_client_id: str
     spotify_client_secret: str
     redirect_uri: str
-    frontend_url: str = "http://localhost:5500/frontend/home.html"
+    frontend_url: str = "http://localhost:5500/dashboard"
 
     @property
     def frontend_origin(self) -> str:
